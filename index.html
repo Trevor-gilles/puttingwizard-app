@@ -53,7 +53,7 @@
   /* etäisyys + start */
   .play { display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: center;
           background: var(--felt); border-radius: 22px; padding: 18px 20px; }
-  .dist { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .dist { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-width: 0; }
   .readout { font-size: 64px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums;
              letter-spacing: -.02em; min-width: 3.2ch; }
   .readout span { font-size: 26px; font-weight: 500; color: var(--mist); margin-left: 4px; }
@@ -64,6 +64,24 @@
   .chip { padding: 10px 16px; border-radius: 999px; background: rgba(0,0,0,.2); font-size: 16px;
           font-variant-numeric: tabular-nums; min-width: 58px; }
   .chip[aria-pressed="true"] { background: var(--chalk); color: var(--green); font-weight: 600; }
+  .tape { position: relative; width: 100%; height: 58px; overflow-x: auto; overflow-y: hidden;
+          scrollbar-width: none; touch-action: pan-x; cursor: grab; border-radius: 12px;
+          background: rgba(0,0,0,.2); -webkit-mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent);
+          mask: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+  .tape::-webkit-scrollbar { display: none; }
+  .tape.off { opacity: .4; pointer-events: none; }
+  .tape-in { position: relative; height: 100%;
+             background:
+               repeating-linear-gradient(90deg, rgba(255,255,255,.75) 0 2px, transparent 2px 100px) 0 0 / 100% 22px no-repeat,
+               repeating-linear-gradient(90deg, rgba(255,255,255,.45) 0 1px, transparent 1px 50px) 0 0 / 100% 15px no-repeat,
+               repeating-linear-gradient(90deg, rgba(255,255,255,.25) 0 1px, transparent 1px 10px) 0 0 / 100% 9px no-repeat;
+             background-origin: content-box; background-clip: content-box;
+             background-position: 50px 0, 0 0, 0 0; }
+  .tape-in b { position: absolute; top: 28px; transform: translateX(-50%); font-size: 14px; font-weight: 500;
+               color: var(--mist); font-variant-numeric: tabular-nums; }
+  .tape-wrap { position: relative; flex: 1 1 100%; min-width: 0; }
+  .tape-wrap::after { content: ''; position: absolute; left: 50%; top: -4px; bottom: -4px; width: 3px;
+                      margin-left: -1.5px; border-radius: 2px; background: var(--flag); pointer-events: none; }
   .go { width: 168px; height: 168px; border-radius: 50%; background: var(--flag); color: #24301f;
         font-size: 22px; font-weight: 700; box-shadow: 0 10px 30px rgba(0,0,0,.25);
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
@@ -128,6 +146,7 @@
       <button class="step" id="minus" aria-label="Lyhyempi putti">−</button>
       <div class="readout" id="distOut">3.0<span>m</span></div>
       <button class="step" id="plus" aria-label="Pidempi putti">+</button>
+      <div class="tape-wrap"><div class="tape" id="tape" aria-label="Putin pituus: vedä tai rullaa"><div class="tape-in" id="tapeIn"></div></div></div>
       <div class="presets" id="presets"></div>
     </div>
     <button class="go" id="go" disabled>
@@ -187,7 +206,7 @@
 const NUS     = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-const APP_VERSION = '0.18';   // nosta, kun sovellus muuttuu
+const APP_VERSION = '0.19';   // nosta, kun sovellus muuttuu
 const $ = id => document.getElementById(id);
 
 const st = { mode: 'idle', led: 72, cfg: { n: 144, ball: 72, blue: 36, orange: 108 },
@@ -248,7 +267,7 @@ $('presets').innerHTML = PRESETS.map(d => `<button class="chip" data-d="${d}">${
 const fmtSlope = v => v === 0 ? 'tasainen' : (v > 0 ? `ylämäki ${v.toFixed(1)} %` : `alamäki ${(-v).toFixed(1)} %`);
 function render() {
   $('distOut').firstChild.nodeValue = st.dist.toFixed(1);
-  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', +c.dataset.d === st.dist));
+  document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', Math.abs(+c.dataset.d - st.dist) < 0.01));
   if (dragging !== 'stimp') { $('stimp').value = st.stimp; }
   if (dragging !== 'slope') { $('slope').value = st.slope; }
   if (dragging !== 'vol')   { $('vol').value = st.vol; }
@@ -269,6 +288,7 @@ function render() {
   const on = !!link;
   ['go', 'minus', 'plus', 'stimp', 'slope', 'vol', 'bright', 'dirL', 'dirR'].forEach(id => $(id).disabled = !on);
   document.querySelectorAll('.chip').forEach(c => c.disabled = !on);
+  $('tape').classList.toggle('off', !on); syncTape();
   $('dot').classList.toggle('on', on);
   $('linkTxt').textContent = on ? ({ ble: 'Bluetooth', usb: 'USB', demo: 'Demo' })[link.kind] : 'Ei yhdistetty';
   $('btnLink').textContent = on ? 'Katkaise' : 'Yhdistä';
@@ -318,13 +338,55 @@ let tSend = {};
 function sendSoon(key, cmd) {                 // säätimiä vedettäessä enintään ~7 viestiä/s
   clearTimeout(tSend[key]); tSend[key] = setTimeout(() => send(cmd), 140);
 }
-function setDist(d) {
-  st.dist = Math.min(15, Math.max(0.5, Math.round(d * 2) / 2));
-  if (st.mode !== 'putti') preview();
-  render(); sendSoon('dist', 'dist=' + st.dist);
+// ---------- matkarulla: 10 px = 10 cm, 0,5–20 m ----------
+const D_MIN = 0.5, D_MAX = 20, PX = 100;     // px per metri
+const tape = $('tape'), tapeIn = $('tapeIn');
+let tapeUser = 0, tapeProg = false;
+function layoutTape() {
+  const half = tape.clientWidth / 2;
+  tapeIn.style.width = ((D_MAX - D_MIN) * PX + 2 * half) + 'px';
+  tapeIn.style.padding = `0 ${half}px`;
+  tapeIn.style.boxSizing = 'border-box';
+  tapeIn.innerHTML = '';
+  for (let m = Math.ceil(D_MIN); m <= D_MAX; m++)
+    tapeIn.insertAdjacentHTML('beforeend', `<b style="left:${half + (m - D_MIN) * PX}px">${m}</b>`);
+  syncTape();
 }
-$('minus').onclick = () => setDist(st.dist - 0.5);
-$('plus').onclick  = () => setDist(st.dist + 0.5);
+function syncTape() {
+  if (tapeUser) return;
+  tapeProg = true; tape.scrollLeft = Math.round((st.dist - D_MIN) * PX);
+  requestAnimationFrame(() => tapeProg = false);
+}
+tape.addEventListener('scroll', () => {
+  if (tapeProg) return;
+  tapeUser = 1; dragging = 'dist';
+  clearTimeout(tape._t);
+  tape._t = setTimeout(() => { tapeUser = 0; dragging = null; syncTape(); }, 350);
+  const d = Math.round(tape.scrollLeft / (PX / 10)) / 10 + D_MIN;
+  if (Math.abs(d - st.dist) > 0.001) setDist(d, true);
+}, { passive: true });
+let drag = null;                              // hiirellä vetäminen (kosketus vierittää itse)
+tape.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') { drag = { x: e.clientX, s: tape.scrollLeft }; tape.setPointerCapture(e.pointerId); } });
+tape.addEventListener('pointermove', e => { if (drag) tape.scrollLeft = drag.s - (e.clientX - drag.x); });
+tape.addEventListener('pointerup', () => drag = null);
+function wheelStep(e) {                       // hiiren rulla: yksi napsu = 10 cm
+  if (!link) return;
+  e.preventDefault();
+  const dlt = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  if (e.currentTarget === tape && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { tape.scrollLeft += e.deltaX; return; }
+  setDist(st.dist + (dlt > 0 ? -0.1 : 0.1));
+}
+tape.addEventListener('wheel', wheelStep, { passive: false });
+$('distOut').addEventListener('wheel', wheelStep, { passive: false });
+addEventListener('resize', layoutTape);
+function setDist(d, fromTape) {
+  st.dist = Math.min(D_MAX, Math.max(D_MIN, Math.round(d * 10) / 10));
+  if (st.mode !== 'putti') preview();
+  render(); if (!fromTape) syncTape();
+  sendSoon('dist', 'dist=' + st.dist.toFixed(1));
+}
+$('minus').onclick = () => setDist(st.dist - 0.1);
+$('plus').onclick  = () => setDist(st.dist + 0.1);
 $('presets').onclick = e => { const b = e.target.closest('.chip'); if (b) setDist(+b.dataset.d); };
 $('go').onclick = () => send(st.mode === 'tauko' ? 'r' : 'p');
 for (const k of ['stimp', 'slope', 'vol', 'bright']) {
@@ -441,6 +503,7 @@ $('optUsb').onclick = async () => {
 addEventListener('pagehide', () => { if (link) link.close(); });
 
 $('appv').textContent = APP_VERSION;
+layoutTape();
 render();
 </script>
 </body>
