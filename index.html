@@ -105,6 +105,14 @@
   details { margin-top: 18px; font-size: 13px; color: var(--mist); }
   pre { background: rgba(0,0,0,.25); padding: 10px; border-radius: 10px; max-height: 160px; overflow: auto; }
 
+  .profiles { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 22px; padding: 0 4px; }
+  .profiles label { font-size: 15px; color: var(--mist); }
+  .profiles select { font: inherit; font-size: 16px; padding: 9px 12px; border-radius: 10px; border: 0;
+                     background: rgba(0,0,0,.25); color: var(--chalk); min-width: 160px; }
+  .cap { min-height: 0; margin: 10px 4px 0; font-size: 22px; font-weight: 600; line-height: 1.3; text-wrap: balance; }
+  .cap small { display: block; font-size: 15px; font-weight: 400; color: var(--mist); margin-top: 4px; }
+  .cap .watch { margin-top: 6px; padding: 14px 22px; border-radius: 14px; background: var(--flag); color: #24301f;
+                font-size: 18px; font-weight: 700; }
   /* yhteysikkuna */
   dialog { border: 0; border-radius: 22px; padding: 24px; max-width: 420px; width: calc(100% - 32px);
            background: #f4f6f3; color: #17291f; }
@@ -136,6 +144,7 @@
   <section class="stick" aria-label="Tikun valot">
     <canvas id="cv"></canvas>
   </section>
+  <div class="cap" id="cap" aria-live="polite"></div>
   <div class="status" aria-live="polite">
     <span id="stateTxt">Yhdistä laite, niin näet valon tässä.</span>
     <span id="calcTxt"></span>
@@ -153,6 +162,13 @@
       <svg viewBox="0 0 24 24" fill="currentColor" id="goIcon"><path d="M7 4v16l13-8z"/></svg>
       <span id="goTxt">Aloita</span>
     </button>
+  </section>
+
+  <section class="profiles">
+    <label for="prof">Profiili</label>
+    <select id="prof" aria-label="Käyttäjäprofiili"></select>
+    <button class="ghost" id="profNew">Uusi profiili</button>
+    <button class="ghost" id="profDel">Poista</button>
   </section>
 
   <section class="settings">
@@ -179,6 +195,29 @@
         <button id="dirR" aria-pressed="true">oikealle</button>
       </div>
     </div>
+    <div class="set">
+      <label for="gap">Lisätauko puttien väliin <b id="gapOut">+2.0 s</b></label>
+      <input type="range" id="gap" min="0" max="15" step="0.5" value="2">
+    </div>
+    <div class="set">
+      <label for="lead">Lähtölaskennan tahti <b id="leadOut">1.0 s</b></label>
+      <input type="range" id="lead" min="0.5" max="2" step="0.1" value="1">
+    </div>
+    <div class="set">
+      <label>Lähtömerkki</label>
+      <div class="seg" role="group" aria-label="Lähtömerkki">
+        <button id="cue0" aria-pressed="true">nouseva</button>
+        <button id="cue1">piip-piip</button>
+        <button id="cue2">vain valo</button>
+      </div>
+    </div>
+    <div class="set">
+      <label>Esinäyttö ennen puttia</label>
+      <div class="seg" role="group" aria-label="Esinäyttö">
+        <button id="ghost1" aria-pressed="true">päällä</button>
+        <button id="ghost0">pois</button>
+      </div>
+    </div>
   </section>
 
   <p class="note" id="note">Muutokset tulevat voimaan seuraavassa putissa, tauolla heti.
@@ -192,25 +231,28 @@
   <p>Bluetooth toimii ilman johtoa. USB on varmin, kun laite on kiinni tietokoneessa.</p>
   <button class="opt" id="optBle">Bluetooth<small id="bleHint">Laitteen nimi: PuttingWizard</small></button>
   <button class="opt" id="optUsb">USB-kaapeli<small id="usbHint">Valitse listasta COM-portti (ESP32)</small></button>
-  <button class="opt" id="optDemo">Kokeile ilman laitetta<small>Näyttää valon liikkeen 3 m:n putille</small></button>
+  <button class="opt" id="optPitch">Esittely<small>Automaattinen esittely äänineen kavereille näytettäväksi</small></button>
+  <button class="opt" id="optDemo">Kokeile ilman laitetta<small>Säädä asetuksia ja katso valo ja ääni ruudulla</small></button>
   <button class="ghost" style="color:#17291f;background:#e3e9e5;margin-top:6px" id="optClose">Sulje</button>
 </dialog>
 
 <script>
 // =====================================================================
 // Putting Wizard – ohjaussovellus. Sama tekstiprotokolla USB:llä ja Bluetoothilla:
-//   sovellus → laite: p, r, ?, dist=3.5, stimp=10, slope=1.5, vol=40, bright=30, dir=±1
+//   sovellus → laite: p, r, ?, dist=3.5, stimp=10, slope=1.5, vol=40, bright=30, dir=±1,
+//                     gap=2 (lisätauko s), lead=1.0 (lähtölaskennan väli s), cue=0|1|2, ghost=0|1
 //   laite → sovellus: V,ver,aika  S,tila  P,m,stimp,%,cm,pitkä,vol,tauko,dir
 //                     C,n,pallo,sininen,oranssi  L,indeksi,kirkkaus
 // =====================================================================
 const NUS     = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-const APP_VERSION = '0.19';   // nosta, kun sovellus muuttuu
+const APP_VERSION = '0.20';   // nosta, kun sovellus muuttuu
 const $ = id => document.getElementById(id);
 
 const st = { mode: 'idle', led: 72, cfg: { n: 144, ball: 72, blue: 36, orange: 108 },
-             dist: 3, stimp: 10, slope: 0, vol: 40, bright: 30, dir: -1, bs: null, long: false, pause: null };
+             dist: 3, stimp: 10, slope: 0, vol: 40, bright: 30, dir: -1, gap: 2, lead: 1, cue: 0, ghost: 1,
+             bs: null, long: false, pause: null };
 let link = null;          // { kind, send(text), close() }
 let dragging = null;
 
@@ -272,6 +314,12 @@ function render() {
   if (dragging !== 'slope') { $('slope').value = st.slope; }
   if (dragging !== 'vol')   { $('vol').value = st.vol; }
   if (dragging !== 'bright') { $('bright').value = st.bright; }
+  if (dragging !== 'gap')  { $('gap').value = st.gap; }
+  if (dragging !== 'lead') { $('lead').value = st.lead; }
+  $('gapOut').textContent = '+' + (+$('gap').value).toFixed(1) + ' s';
+  $('leadOut').textContent = (+$('lead').value).toFixed(1) + ' s';
+  [0, 1, 2].forEach(c => $('cue' + c).setAttribute('aria-pressed', st.cue === c));
+  $('ghost1').setAttribute('aria-pressed', !!st.ghost); $('ghost0').setAttribute('aria-pressed', !st.ghost);
   $('stimpOut').textContent = 'Stimp ' + (+$('stimp').value).toFixed(1);
   $('slopeOut').textContent = fmtSlope(+$('slope').value);
   $('volOut').textContent = $('vol').value + ' %';
@@ -286,11 +334,13 @@ function render() {
     `Backswing <b>${st.bs.toFixed(0)} cm</b>  ·  tauko <b>${(+st.pause).toFixed(1)} s</b>` +
     (st.long ? '  <span class="long">pitkä putti: pallo tikun päässä</span>' : '');
   const on = !!link;
-  ['go', 'minus', 'plus', 'stimp', 'slope', 'vol', 'bright', 'dirL', 'dirR'].forEach(id => $(id).disabled = !on);
+  const pitch = on && link.kind === 'pitch';
+  ['go', 'minus', 'plus', 'stimp', 'slope', 'vol', 'bright', 'dirL', 'dirR', 'gap', 'lead', 'cue0', 'cue1', 'cue2', 'ghost0', 'ghost1']
+    .forEach(id => $(id).disabled = !on || (pitch && id !== 'vol' && id !== 'go'));
   document.querySelectorAll('.chip').forEach(c => c.disabled = !on);
   $('tape').classList.toggle('off', !on); syncTape();
   $('dot').classList.toggle('on', on);
-  $('linkTxt').textContent = on ? ({ ble: 'Bluetooth', usb: 'USB', demo: 'Demo' })[link.kind] : 'Ei yhdistetty';
+  $('linkTxt').textContent = on ? ({ ble: 'Bluetooth', usb: 'USB', demo: 'Demo', pitch: 'Esittely' })[link.kind] : 'Ei yhdistetty';
   $('btnLink').textContent = on ? 'Katkaise' : 'Yhdistä';
 }
 
@@ -324,6 +374,10 @@ function handleLine(line) {
     if (p[7] !== undefined) st.pause = +p[7];
     if (p[8] !== undefined) st.dir = +p[8] < 0 ? -1 : 1;
     if (p[9] !== undefined && dragging !== 'bright') st.bright = +p[9];
+    if (p[10] !== undefined && dragging !== 'gap') st.gap = +p[10];
+    if (p[11] !== undefined && dragging !== 'lead') st.lead = +p[11];
+    if (p[12] !== undefined) st.cue = +p[12];
+    if (p[13] !== undefined) st.ghost = +p[13];
   }
   render();
 }
@@ -383,22 +437,69 @@ function setDist(d, fromTape) {
   st.dist = Math.min(D_MAX, Math.max(D_MIN, Math.round(d * 10) / 10));
   if (st.mode !== 'putti') preview();
   render(); if (!fromTape) syncTape();
-  sendSoon('dist', 'dist=' + st.dist.toFixed(1));
+  sendSoon('dist', 'dist=' + st.dist.toFixed(1)); saveProfile();
 }
 $('minus').onclick = () => setDist(st.dist - 0.1);
 $('plus').onclick  = () => setDist(st.dist + 0.1);
 $('presets').onclick = e => { const b = e.target.closest('.chip'); if (b) setDist(+b.dataset.d); };
-$('go').onclick = () => send(st.mode === 'tauko' ? 'r' : 'p');
-for (const k of ['stimp', 'slope', 'vol', 'bright']) {
+$('go').onclick = () => {
+  if (demo) {                                  // demossa tauko/jatka paikallisesti
+    if (st.mode === 'putti') { cancelAnimationFrame(demo.raf); st.mode = 'tauko'; st.led = st.cfg.ball; st.ledB = .3; if (ac) ac.suspend(); render(); }
+    else { st.mode = 'putti'; if (ac) ac.resume(); nextCycle(); tick(); }
+    return;
+  }
+  send(st.mode === 'tauko' ? 'r' : 'p');
+};
+for (const k of ['stimp', 'slope', 'vol', 'bright', 'gap', 'lead']) {
   const el = $(k);
   el.addEventListener('input', () => {
     dragging = k; st[k] = +el.value;
-    if (k !== 'vol' && k !== 'bright' && st.mode !== 'putti') preview();
-    render(); sendSoon(k, k + '=' + el.value);
+    if ((k === 'stimp' || k === 'slope') && st.mode !== 'putti') preview();
+    render(); sendSoon(k, k + '=' + el.value); saveProfile();
   });
   el.addEventListener('change', () => { dragging = null; });
 }
-function setDir(d) { st.dir = d; if (st.mode !== 'putti') preview(); render(); send('dir=' + d); }
+function setDir(d) { st.dir = d; if (st.mode !== 'putti') preview(); render(); send('dir=' + d); saveProfile(); }
+function setCue(c) { st.cue = c; render(); send('cue=' + c); saveProfile(); }
+function setGhost(g) { st.ghost = g; render(); send('ghost=' + g); saveProfile(); }
+[0, 1, 2].forEach(c => $('cue' + c).onclick = () => setCue(c));
+$('ghost1').onclick = () => setGhost(1);
+$('ghost0').onclick = () => setGhost(0);
+
+// ---------- profiilit: asetukset per käyttäjä, tallessa tässä selaimessa ----------
+const PKEYS = ['dist', 'stimp', 'slope', 'vol', 'bright', 'dir', 'gap', 'lead', 'cue', 'ghost'];
+const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+let profiles = store.get('pw.profiles', null), curProf = store.get('pw.profile', 'Oletus');
+if (!profiles || !Object.keys(profiles).length) profiles = { Oletus: {} };
+if (!profiles[curProf]) curProf = Object.keys(profiles)[0];
+function snapshot() { const o = {}; PKEYS.forEach(k => o[k] = st[k]); return o; }
+function saveProfile() {
+  if (link && link.kind === 'pitch') return;
+  profiles[curProf] = snapshot(); store.set('pw.profiles', profiles); store.set('pw.profile', curProf);
+}
+function renderProfiles() {
+  $('prof').innerHTML = Object.keys(profiles).map(n => `<option>${n.replace(/</g, '&lt;')}</option>`).join('');
+  $('prof').value = curProf; $('profDel').disabled = Object.keys(profiles).length < 2;
+}
+function applyProfile(toDevice) {
+  Object.assign(st, profiles[curProf] || {});
+  if (st.mode !== 'putti') preview();
+  render(); syncTape();
+  if (toDevice && link) ['dist', 'stimp', 'slope', 'vol', 'bright', 'gap', 'lead', 'cue', 'ghost']
+    .forEach(k => send(`${k}=${k === 'dist' ? (+st.dist).toFixed(1) : st[k]}`)), send('dir=' + st.dir);
+}
+$('prof').onchange = () => { curProf = $('prof').value; store.set('pw.profile', curProf); applyProfile(true); };
+$('profNew').onclick = () => {
+  const n = (prompt('Uuden profiilin nimi (esim. pelaajan nimi):', '') || '').trim().slice(0, 24);
+  if (!n) return;
+  profiles[n] = snapshot(); curProf = n; saveProfile(); renderProfiles();
+};
+$('profDel').onclick = () => {
+  if (Object.keys(profiles).length < 2 || !confirm(`Poistetaanko profiili "${curProf}"?`)) return;
+  delete profiles[curProf]; curProf = Object.keys(profiles)[0]; store.set('pw.profiles', profiles);
+  renderProfiles(); applyProfile(true);
+};
 $('dirL').onclick = () => setDir(1);
 $('dirR').onclick = () => setDir(-1);
 addEventListener('keydown', e => { if (e.code === 'Space' && link && e.target === document.body) { e.preventDefault(); $('go').click(); } });
@@ -426,6 +527,7 @@ async function connectBle() {
     close: async () => dev.gatt.disconnect() };
   render();
   send('?');                                    // pyydä laitteelta tila ja asetukset
+  applyProfile(true);                           // valitun profiilin asetukset laitteelle
 }
 
 let usbPort = null, usbReader = null, usbClosed = null, usbWriter = null;
@@ -437,7 +539,7 @@ async function connectUsb(port) {
   usbReader = dec.readable.getReader();
   link = { kind: 'usb', send: t => usbWriter.write(new TextEncoder().encode(t)), close: closeUsb };
   render();
-  send('?');
+  send('?'); applyProfile(true);
   const feed = lineReader();
   try { while (true) { const { value, done } = await usbReader.read(); if (done) break; feed(value); } }
   catch (e) { log('USB: ' + e.message); }
@@ -451,32 +553,102 @@ async function closeUsb() {
   try { p && await p.close(); } catch (e) {}
 }
 
-// demo ilman laitetta
-let demoT = null;
-function startDemo() {
-  st.dist = 3; st.stimp = 10; st.slope = 0; st.mode = 'putti'; preview();
-  const Tb = .66, Td = .33, Tf = .33, a = 1.83 * 1.83 / (2 * 10 * 0.3048), vH = Math.sqrt(2 * a * 3.4) / 1.6;
-  const A = vH * 2 * Td / Math.PI, F = vH * 2 * Tf / Math.PI, total = Tb + Td + Tf;
-  const pre = 2 * Tb + .35, prevDur = total + .6, prevPart = prevDur + .6;
-  const cyc = prevPart + pre + total + .9 + Math.max(.5, 4.7 - prevPart), t0 = performance.now();
-  const pos = t => t <= 0 ? 0 : t < Tb ? -A * (1 - Math.cos(Math.PI * t / Tb)) / 2 : (t -= Tb) < Td ? -A * Math.cos(Math.PI * t / (2 * Td))
-            : (t -= Td) < Tf ? F * Math.sin(Math.PI * t / (2 * Tf)) : t < Tf + .6 ? F : 0;
-  const toLed = x => st.cfg.ball + st.dir * x * 144;
-  // sama aikajana kuin laitteessa: haamuliike → keskivalo välähtää → takavalo välähtää → liike
-  demoT = setInterval(() => {
-    const t = ((performance.now() - t0) / 1000) % cyc - prevPart - pre;
-    if (t < -pre) {
-      const tp = t + prevPart + pre;
-      if (tp < prevDur) { st.led = toLed(pos(tp)); st.ledB = .22; } else { st.led = st.cfg.ball; st.ledB = .3; }
-    } else if (t < 0) {
-      st.led = st.cfg.ball; st.ledB = .3;
-      if (t >= -2 * Tb && t < -2 * Tb + .12) { st.led = st.cfg.ball; st.ledB = 1; }
-      if (t >= -Tb && t < -Tb + .12) { st.led = toLed(-A); st.ledB = 1; }
-    } else { st.led = toLed(pos(t)); st.ledB = 1; }
-  }, 20);
-  link = { kind: 'demo', send: async () => {}, close: async () => { clearInterval(demoT); } };
-  st.bs = A * 100; st.pause = 4.7; $('fw').textContent = 'Demo, ei laitetta'; render();
+// ---------- demo ja esittely ilman laitetta: sama liikemalli, aikajana ja äänet kuin laitteessa ----------
+let demo = null, ac = null;
+function model(d, stimp, slope, gap) {
+  const a = 1.83 * 1.83 / (2 * stimp * 0.3048) + (5 / 7) * 9.81 * slope / 100;
+  const vH = Math.sqrt(Math.max(0, 2 * a * (d + 0.4))) / 1.6, Tb = .66, Td = .33, Tf = .33;
+  return { vH, Tb, Td, Tf, A: vH * 2 * Td / Math.PI, F: vH * 2 * Tf / Math.PI, total: Tb + Td + Tf,
+           pause: Math.min(10, Math.max(3.5, 3.5 + 0.4 * d)) + gap };
 }
+function mPos(m, t) {
+  if (t <= 0) return 0;
+  if (t < m.Tb) return -m.A * (1 - Math.cos(Math.PI * t / m.Tb)) / 2; t -= m.Tb;
+  if (t < m.Td) return -m.A * Math.cos(Math.PI * t / (2 * m.Td)); t -= m.Td;
+  if (t < m.Tf) return m.F * Math.sin(Math.PI * t / (2 * m.Tf));
+  return t < m.Tf + .6 ? m.F : 0;
+}
+function mVel(m, t) {
+  if (t < m.Tb) return m.A * Math.PI / (2 * m.Tb) * Math.sin(Math.PI * t / m.Tb); t -= m.Tb;
+  if (t < m.Td) return m.A * Math.PI / (2 * m.Td) * Math.sin(Math.PI * t / (2 * m.Td)); t -= m.Td;
+  return m.F * Math.PI / (2 * m.Tf) * Math.cos(Math.PI * Math.min(t, m.Tf) / (2 * m.Tf));
+}
+// äänet WebAudiolla: t0 = lähtöhetki AudioContextin ajassa
+function beepAt(t, f, dur, amp, type) {
+  const v = st.vol / 100 * 0.5 * amp; if (!ac || v <= 0) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type || 'sine'; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .005);
+  g.gain.setValueAtTime(v, t + dur - .01); g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur + .02);
+}
+function strokeTone(m, t, amp) {             // sävy nousee nopeuden mukaan, kuten laitteessa
+  const v = st.vol / 100 * 0.5 * amp * 0.6; if (!ac || v <= 0) return;
+  const o = ac.createOscillator(), g = ac.createGain(), N = 64, curve = new Float32Array(N);
+  for (let i = 0; i < N; i++) curve[i] = 450 + 1000 * Math.min(1, Math.abs(mVel(m, i / (N - 1) * m.total)) / m.vH);
+  o.frequency.setValueCurveAtTime(curve, t, m.total);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + .01);
+  g.gain.setValueAtTime(v, t + m.total - .03); g.gain.linearRampToValueAtTime(0, t + m.total);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + m.total + .05);
+  beepAt(t + m.Tb, 660, .04, .4 * amp);       // käännöspiippaus
+}
+// esittelyn kohtaukset: matka, kaltevuus, teksti
+const SCENES = [
+  { d: 3,   cap: 'Valo näyttää putterin liikkeen', sub: 'Seuraa valoa: takaliike, käännös ja läpivienti – sama tempo joka kerta.' },
+  { d: 3,   cap: 'Ensin himmeä esinäyttö, sitten lähtölaskenta', sub: 'Nouseva kolmisävel: putteri lähtee liikkeelle kolmannella sävelellä.' },
+  { d: 1.5, cap: 'Lyhyt putti: lyhyempi takaliike', sub: 'Rytmi ei muutu – vain liikkeen pituus.' },
+  { d: 6,   cap: 'Pidempi putti: pidempi takaliike', sub: 'Matka valitaan sovelluksesta 10 cm tarkkuudella.' },
+  { d: 3, slope: 3, cap: 'Ylämäki? Liike pitenee automaattisesti', sub: 'Greenin nopeus ja kallistus lasketaan mukaan.' },
+  { d: 12,  cap: 'Pitkä putti: pallo siirtyy tikun päähän', sub: 'Koko metrin LED-tikku on takaliikkeen käytössä.' },
+  { d: 3,   cap: 'Putting Wizard', sub: 'ESP32 + 144 LEDiä + kaiutin. Ohjaus puhelimesta Bluetoothilla. Seuraavaksi: lidar mittaa oman liikkeesi.' },
+];
+function startDemo(kind) {
+  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch (e) { ac = null; }
+  const pitch = kind === 'pitch';
+  if (pitch) { st.stimp = 10; st.slope = 0; st.cue = 0; st.ghost = 1; st.lead = 1; st.gap = 0; }
+  demo = { kind, scene: -1, cyc: null, raf: 0 };
+  link = { kind, send: async () => {}, close: async () => { cancelAnimationFrame(demo.raf); demo = null; $('cap').innerHTML = ''; if (ac) ac.suspend();
+                                       Object.assign(st, profiles[curProf] || {}); preview(); render(); syncTape(); } };
+  $('fw').textContent = pitch ? 'Esittely, ei laitetta' : 'Demo, ei laitetta';
+  st.mode = 'putti'; nextCycle(); tick();
+}
+function nextCycle() {
+  if (demo.kind === 'pitch') {
+    demo.scene = (demo.scene + 1) % SCENES.length;
+    const sc = SCENES[demo.scene]; st.dist = sc.d; st.slope = sc.slope || 0;
+    $('cap').innerHTML = `${sc.cap}<small>${sc.sub}</small>`;
+  }
+  preview();
+  const m = model(st.dist, st.stimp, st.slope, st.gap), L = st.lead, ghost = !!st.ghost;
+  const prevDur = ghost ? m.total + .6 : 0, prevPart = ghost ? prevDur + .6 : 0, pre = 2 * L + .35;
+  const end = m.total + .9 + Math.max(.5, m.pause - prevPart);
+  const lead = .08, t0 = performance.now() / 1000 + lead + prevPart + pre;     // lähtöhetki
+  const a0 = ac ? ac.currentTime + lead + prevPart + pre : 0;
+  if (ac) {
+    if (ghost) strokeTone(m, a0 - prevPart - pre, .6);
+    if (st.cue === 0) { beepAt(a0 - 2 * L, 660, .11, .55); beepAt(a0 - L, 880, .11, .55); beepAt(a0, 1320, .2, .7); }
+    else if (st.cue === 1) { beepAt(a0 - 2 * L, 1000, .07, .55); beepAt(a0 - L, 1000, .07, .55); beepAt(a0, 2000, .025, .6, 'triangle'); }
+    strokeTone(m, a0, 1);
+  }
+  demo.cyc = { m, L, ghost, prevDur, prevPart, pre, end, t0 };
+  st.bs = m.A * 100; st.pause = m.pause; st.long = st.cfg.ball !== Math.floor(st.cfg.n / 2); render();
+}
+function tick() {
+  if (!demo) return;
+  const c = demo.cyc, m = c.m, t = performance.now() / 1000 - c.t0;
+  const toLed = x => st.cfg.ball + st.dir * x * 144;
+  if (t > c.end) { nextCycle(); }
+  else if (t < -c.pre) {
+    const tp = t + c.prevPart + c.pre;
+    if (c.ghost && tp >= 0 && tp < c.prevDur) { st.led = toLed(mPos(m, tp)); st.ledB = .22; } else { st.led = st.cfg.ball; st.ledB = .3; }
+  } else if (t < 0) {
+    st.led = st.cfg.ball; st.ledB = .3;
+    if (t >= -2 * c.L && t < -2 * c.L + .12) { st.led = st.cfg.ball; st.ledB = 1; }
+    if (t >= -c.L && t < -c.L + .12) { st.led = Math.round(toLed(-m.A)); st.ledB = 1; }
+  } else { st.led = toLed(mPos(m, t)); st.ledB = 1; }
+  demo.raf = requestAnimationFrame(tick);
+}
+
 
 // yhteysikkuna
 const dlg = $('dlg');
@@ -490,7 +662,8 @@ $('btnLink').onclick = async () => {
   dlg.showModal();
 };
 $('optClose').onclick = () => dlg.close();
-$('optDemo').onclick = () => { dlg.close(); startDemo(); };
+$('optDemo').onclick = () => { dlg.close(); startDemo('demo'); };
+$('optPitch').onclick = () => { dlg.close(); startDemo('pitch'); };
 $('optBle').onclick = async () => {
   dlg.close();
   try { await connectBle(); } catch (e) { $('fw').innerHTML = `<span class="err">Bluetooth: ${e.message}</span>`; }
@@ -503,6 +676,11 @@ $('optUsb').onclick = async () => {
 addEventListener('pagehide', () => { if (link) link.close(); });
 
 $('appv').textContent = APP_VERSION;
+renderProfiles(); Object.assign(st, profiles[curProf] || {}); preview();
+if (/esittely|pitch/.test(location.search + location.hash)) {
+  $('cap').innerHTML = 'Putting Wizard – valo näyttää putin tempon<br><button class="watch" id="watch">Katso esittely äänineen</button>';
+  $('watch').onclick = () => startDemo('pitch');
+}
 layoutTape();
 render();
 </script>
