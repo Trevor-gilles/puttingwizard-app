@@ -110,7 +110,7 @@
 <body>
 <main>
   <header class="top">
-    <div class="brand">Putting Wizard<small id="fw">Ei yhteyttä laitteeseen</small></div>
+    <div class="brand">Putting Wizard<small><span id="fw">Ei yhteyttä laitteeseen</span> · sovellus <span id="appv"></span></small></div>
     <div class="link"><span class="dot" id="dot"></span><span id="linkTxt">Ei yhdistetty</span></div>
     <button class="ghost" id="btnLink">Yhdistä</button>
   </header>
@@ -187,6 +187,7 @@
 const NUS     = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const APP_VERSION = '0.18';   // nosta, kun sovellus muuttuu
 const $ = id => document.getElementById(id);
 
 const st = { mode: 'idle', led: 72, cfg: { n: 144, ball: 72, blue: 36, orange: 108 },
@@ -439,6 +440,7 @@ $('optUsb').onclick = async () => {
 };
 addEventListener('pagehide', () => { if (link) link.close(); });
 
+$('appv').textContent = APP_VERSION;
 render();
 </script>
 </body>
