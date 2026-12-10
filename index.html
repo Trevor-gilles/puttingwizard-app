@@ -249,14 +249,14 @@
 //   sovellus → laite: p, r, ?, dist=3.5, stimp=10, slope=1.5, vol=40, bright=30, dir=±1,
 //                     gap=2 (lisätauko s), lead=1.0 (lähtölaskennan väli s), cue=0|1|2, ghost=0|1,
 //                     auto=0|1 (lähtö omasta liikkeestä, vaatii lidarin)
-//   laite → sovellus lisäksi: D,mm (lidar odottaessa)  T,siirtymä mm,kulunut ms (liike tunnistettu)
+//   laite → sovellus lisäksi: D,mm (lidarin lukema ~5 Hz, -1 = ei kohdetta)  X,lidar,0|1 (anturi katosi/löytyi)  T,siirtymä mm,kulunut ms (liike tunnistettu)
 //   laite → sovellus: V,ver,aika  S,tila  P,m,stimp,%,cm,pitkä,vol,tauko,dir
 //                     C,n,pallo,sininen,oranssi  L,indeksi,kirkkaus
 // =====================================================================
 const NUS     = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-const APP_VERSION = '0.21';   // nosta, kun sovellus muuttuu
+const APP_VERSION = '0.23';   // nosta, kun sovellus muuttuu
 const $ = id => document.getElementById(id);
 
 const st = { mode: 'idle', led: 72, cfg: { n: 144, ball: 72, blue: 36, orange: 108 },
@@ -330,7 +330,7 @@ function render() {
   [0, 1, 2].forEach(c => $('cue' + c).setAttribute('aria-pressed', st.cue === c));
   $('ghost1').setAttribute('aria-pressed', !!st.ghost); $('ghost0').setAttribute('aria-pressed', !st.ghost);
   $('auto0').setAttribute('aria-pressed', !st.auto); $('auto1').setAttribute('aria-pressed', !!st.auto);
-  $('autoOut').textContent = st.lidar === 0 ? 'lidaria ei löydy' : st.lidarMm != null && st.auto ? `lidar ${st.lidarMm} mm` : '';
+  $('autoOut').textContent = lidarTxt();
   $('stimpOut').textContent = 'Stimp ' + (+$('stimp').value).toFixed(1);
   $('slopeOut').textContent = fmtSlope(+$('slope').value);
   $('volOut').textContent = $('vol').value + ' %';
@@ -374,7 +374,8 @@ function preview() {
 function handleLine(line) {
   line = line.trim(); if (!line) return;
   const p = line.split(',');
-  if (p[0] === 'D') { st.lidarMm = +p[1]; $('autoOut').textContent = st.auto ? `lidar ${p[1]} mm` : ''; return; }
+  if (p[0] === 'D') { st.lidarMm = +p[1]; st.lidar = 1; $('autoOut').textContent = lidarTxt(); return; }
+  if (p[0] === 'X' && p[1] === 'lidar') { st.lidar = +p[2]; if (!st.lidar) st.lidarMm = null; render(); return; }
   if (p[0] === 'T') { st.trig = [+p[1], +p[2]]; }
   if (p[0] === 'L') { st.led = +p[1]; st.ledB = p[2] !== undefined ? +p[2] : 1; if (st.mode === 'idle') st.mode = 'putti'; return; }
   log(line);
@@ -483,6 +484,11 @@ function setGhost(g) { st.ghost = g; render(); send('ghost=' + g); saveProfile()
 [0, 1, 2].forEach(c => $('cue' + c).onclick = () => setCue(c));
 $('ghost1').onclick = () => setGhost(1);
 $('ghost0').onclick = () => setGhost(0);
+function lidarTxt() {                       // lidarin elävä lukema, näkyy aina kun anturi löytyy
+  if (st.lidar === 0) return 'lidaria ei löydy';
+  if (st.lidarMm == null) return st.lidar ? 'lidar löytyi' : '';
+  return st.lidarMm < 0 ? 'lidar: ei kohdetta' : `lidar ${st.lidarMm} mm`;
+}
 function setAuto(a) { st.auto = a; st.trig = null; render(); send('auto=' + a); saveProfile(); }
 $('auto0').onclick = () => setAuto(0);
 $('auto1').onclick = () => setAuto(1);
