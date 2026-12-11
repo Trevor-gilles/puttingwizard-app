@@ -211,6 +211,14 @@
       </div>
     </div>
     <div class="set">
+      <label>Lidarin paikka <b>(estää väärät lähdöt)</b></label>
+      <div class="seg" role="group" aria-label="Lidarin paikka">
+        <button id="lsignM">backswingin päässä</button>
+        <button id="lsignP">pallon puolella</button>
+        <button id="lsign0" aria-pressed="true">ei tiedossa</button>
+      </div>
+    </div>
+    <div class="set">
       <label>Lähtömerkki</label>
       <div class="seg" role="group" aria-label="Lähtömerkki">
         <button id="cue0" aria-pressed="true">nouseva</button>
@@ -256,11 +264,11 @@
 const NUS     = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_RX  = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_TX  = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
-const APP_VERSION = '0.25';   // nosta, kun sovellus muuttuu
+const APP_VERSION = '0.26';   // nosta, kun sovellus muuttuu
 const $ = id => document.getElementById(id);
 
 const st = { mode: 'idle', led: 72, cfg: { n: 144, ball: 72, blue: 36, orange: 108 },
-             dist: 3, stimp: 10, slope: 0, vol: 40, bright: 30, dir: -1, gap: 2, lead: 1, cue: 0, ghost: 1, auto: 0, lidar: null, lidarMm: null, trig: null,
+             dist: 3, stimp: 10, slope: 0, vol: 40, bright: 30, dir: -1, gap: 2, lead: 1, cue: 0, ghost: 1, auto: 0, lsign: 0, lidar: null, lidarMm: null, trig: null,
              bs: null, long: false, pause: null };
 let link = null;          // { kind, send(text), close() }
 let dragging = null;
@@ -329,6 +337,7 @@ function render() {
   $('leadOut').textContent = (+$('lead').value).toFixed(1) + ' s';
   [0, 1, 2].forEach(c => $('cue' + c).setAttribute('aria-pressed', st.cue === c));
   $('ghost1').setAttribute('aria-pressed', !!st.ghost); $('ghost0').setAttribute('aria-pressed', !st.ghost);
+  $('lsignM').setAttribute('aria-pressed', st.lsign === -1); $('lsignP').setAttribute('aria-pressed', st.lsign === 1); $('lsign0').setAttribute('aria-pressed', st.lsign === 0);
   $('auto0').setAttribute('aria-pressed', !st.auto); $('auto1').setAttribute('aria-pressed', !!st.auto);
   $('autoOut').textContent = lidarTxt();
   $('stimpOut').textContent = 'Stimp ' + (+$('stimp').value).toFixed(1);
@@ -348,7 +357,7 @@ function render() {
     (st.trig ? `  ·  lähtö tunnistettu ${st.trig[0]} mm / ${st.trig[1]} ms jälkeen` : '');
   const on = !!link;
   const pitch = on && link.kind === 'pitch';
-  ['go', 'minus', 'plus', 'stimp', 'slope', 'vol', 'bright', 'dirL', 'dirR', 'gap', 'lead', 'cue0', 'cue1', 'cue2', 'ghost0', 'ghost1', 'auto0', 'auto1']
+  ['go', 'minus', 'plus', 'stimp', 'slope', 'vol', 'bright', 'dirL', 'dirR', 'gap', 'lead', 'cue0', 'cue1', 'cue2', 'ghost0', 'ghost1', 'auto0', 'auto1', 'lsignM', 'lsignP', 'lsign0']
     .forEach(id => $(id).disabled = !on || (pitch && id !== 'vol' && id !== 'go'));
   if (on && (link.kind === 'demo' || link.kind === 'pitch' || st.lidar === 0)) $('auto1').disabled = true;
   document.querySelectorAll('.chip').forEach(c => c.disabled = !on);
@@ -398,6 +407,7 @@ function handleLine(line) {
     if (p[13] !== undefined) st.ghost = +p[13];
     if (p[14] !== undefined) st.auto = +p[14];
     st.lidar = p[15] !== undefined ? +p[15] : 0;
+    if (p[16] !== undefined) st.lsign = +p[16];
   }
   render();
 }
@@ -491,12 +501,16 @@ function lidarTxt() {                       // lidarin elävä lukema, näkyy ai
   const n = st.lidarNoise != null && st.mode === 'asettuu' ? `, vaihtelu ${st.lidarNoise} mm${st.lidarNoise > 30 ? ' (liian suuri)' : ''}` : '';
   return (st.lidarMm < 0 ? 'lidar: ei kohdetta' : `lidar ${st.lidarMm} mm`) + n;
 }
+function setLsign(v) { st.lsign = v; render(); send('lsign=' + v); saveProfile(); }
+$('lsignM').onclick = () => setLsign(-1);
+$('lsignP').onclick = () => setLsign(1);
+$('lsign0').onclick = () => setLsign(0);
 function setAuto(a) { st.auto = a; st.trig = null; render(); send('auto=' + a); saveProfile(); }
 $('auto0').onclick = () => setAuto(0);
 $('auto1').onclick = () => setAuto(1);
 
 // ---------- profiilit: asetukset per käyttäjä, tallessa tässä selaimessa ----------
-const PKEYS = ['dist', 'stimp', 'slope', 'vol', 'bright', 'dir', 'gap', 'lead', 'cue', 'ghost', 'auto'];
+const PKEYS = ['dist', 'stimp', 'slope', 'vol', 'bright', 'dir', 'gap', 'lead', 'cue', 'ghost', 'auto', 'lsign'];
 const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } },
                 set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
 let profiles = store.get('pw.profiles', null), curProf = store.get('pw.profile', 'Oletus');
@@ -515,7 +529,7 @@ function applyProfile(toDevice) {
   Object.assign(st, profiles[curProf] || {});
   if (st.mode !== 'putti') preview();
   render(); syncTape();
-  if (toDevice && link) ['dist', 'stimp', 'slope', 'vol', 'bright', 'gap', 'lead', 'cue', 'ghost', 'auto']
+  if (toDevice && link) ['dist', 'stimp', 'slope', 'vol', 'bright', 'gap', 'lead', 'cue', 'ghost', 'auto', 'lsign']
     .forEach(k => send(`${k}=${k === 'dist' ? (+st.dist).toFixed(1) : st[k]}`)), send('dir=' + st.dir);
 }
 $('prof').onchange = () => { curProf = $('prof').value; store.set('pw.profile', curProf); applyProfile(true); };
